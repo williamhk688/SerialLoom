@@ -38,13 +38,20 @@ import { HubNode } from "../nodes/HubNode";
 import { TrafficEdge } from "../nodes/TrafficEdge";
 import { KindBadge, PortIcon } from "../PortIcon";
 import { replaySource } from "../dialogs/EndpointEditor";
-import { DEFAULT_SERIAL, SOURCE_FORMATS, isGps, type HubKind, type PortInfo } from "../../lib/types";
+import { DEFAULT_SERIAL, SOURCE_FORMATS, isGps, isRfid, type HubKind, type PortInfo, type SourceFormat } from "../../lib/types";
 import { HUB_COLOR, HUB_KINDS, hubDescription, hubLabel } from "../../lib/format";
 import { useI18n, useT } from "../../i18n";
 
 const nodeTypes = { endpoint: EndpointNode, hub: HubNode };
 const edgeTypes = { traffic: TrafficEdge };
 const REPLAY_MIME = "application/x-serialloom-replay";
+
+/** RFID feeds one virtual port. COM4 is the usual eAttendance side. */
+function sourcePreset(format: SourceFormat) {
+  const master = replaySource(format);
+  if (format === "rfidHid") return { kind: "split" as const, master, members: [{ kind: "newVirtual" as const, name: "COM4" }] };
+  return { kind: "split" as const, master };
+}
 export const DRAG_MIME = "application/x-serialloom-port";
 
 export function TopologyView() {
@@ -165,6 +172,7 @@ function Canvas({ onImported }: { onImported: () => void }) {
       ? ({ kind: "virtual", port } as const)
       : ({ kind: "serial", port, settings: DEFAULT_SERIAL } as const);
     if (hubId) openDialog({ type: "addMember", hubId, preset: request });
+    else if (format) openDialog({ type: "hub", preset: sourcePreset(format) });
     else openDialog({ type: "hub", preset: { kind: "split", master: request } });
   };
 
@@ -394,8 +402,8 @@ function PortPalette() {
               event.dataTransfer.setData(REPLAY_MIME, format);
               event.dataTransfer.effectAllowed = "copy";
             }}
-            onClick={() => openDialog({ type: "hub", preset: { kind: "split", master: replaySource(format) } })}>
-            <PortIcon kind={isGps(format) ? "gps" : "replay"} size={14} />
+            onClick={() => openDialog({ type: "hub", preset: sourcePreset(format) })}>
+            <PortIcon kind={isGps(format) ? "gps" : isRfid(format) ? "rfid" : "replay"} size={14} />
             {t(`editor.${format}`)}
           </button>
         ))}

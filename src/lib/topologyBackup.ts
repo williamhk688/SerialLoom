@@ -2,8 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import { api, errorText, inTauri } from "./api";
 import { HUB_KINDS } from "./format";
-import { DEFAULT_GPS, GPS_FIXES, NMEA_SENTENCES, REPLAY_FORMATS, isGps } from "./types";
-import type { GpsSettings, NmeaSentence, ReplayFormat, CreateHubRequest, EndpointSpec, HubKind, HubSpec } from "./types";
+import {
+  DEFAULT_GPS, DEFAULT_RFID, GPS_FIXES, NMEA_SENTENCES, REPLAY_FORMATS, isGps, rfidIssue, withRfidDefaults,
+  type CreateHubRequest, type EndpointSpec, type GpsSettings, type HubKind, type HubSpec, type NmeaSentence,
+  type ReplayFormat, type RfidSettings,
+} from "./types";
 
 type Position = { x: number; y: number };
 type SavedHub = Omit<CreateHubRequest, "start" | "master" | "members"> & {
@@ -58,6 +61,29 @@ function textValue(value: unknown): string {
   return value.trim();
 }
 
+function rfidFromBackup(value: unknown): RfidSettings {
+  if (value === undefined) return { ...DEFAULT_RFID };
+  const config = record(value);
+  const text = (key: keyof RfidSettings, fallback: string) => {
+    if (config[key] === undefined) return fallback;
+    if (typeof config[key] !== "string") return invalid();
+    return config[key];
+  };
+  const parsed = withRfidDefaults({
+    prefixHex: text("prefixHex", DEFAULT_RFID.prefixHex),
+    suffixHex: text("suffixHex", DEFAULT_RFID.suffixHex),
+    cardLength: text("cardLength", DEFAULT_RFID.cardLength),
+    maxKeyInterval: text("maxKeyInterval", DEFAULT_RFID.maxKeyInterval),
+    cooldown: text("cooldown", DEFAULT_RFID.cooldown),
+  });
+  if (config.onlyDigits !== undefined) {
+    if (typeof config.onlyDigits !== "boolean") return invalid();
+    parsed.onlyDigits = config.onlyDigits;
+  }
+  if (rfidIssue(parsed)) return invalid();
+  return parsed;
+}
+
 function comName(value: unknown): string {
   const name = textValue(value).toUpperCase();
   if (!/^COM[1-9][0-9]*$/.test(name)) return invalid();
@@ -88,7 +114,9 @@ function endpoint(value: unknown): EndpointSpec {
         return value;
       };
       const simulation = isGps(format as ReplayFormat);
+      const bridge = format === "rfidHid";
       let gps;
+      let rfid: RfidSettings | undefined;
       if (simulation) {
         const config = record(settings.gps);
         const field = (key: string, min: number, max: number) => {
@@ -119,9 +147,11 @@ function endpoint(value: unknown): EndpointSpec {
         };
         gps = parsed;
       }
+      if (bridge) rfid = rfidFromBackup(settings.rfid);
       return { kind: e.kind, settings: {
-        path: simulation ? "" : textValue(settings.path), format: format as ReplayFormat, repeat, timestamped,
+        path: simulation || bridge ? "" : textValue(settings.path), format: format as ReplayFormat, repeat, timestamped,
         ...(gps ? { gps } : {}),
+        ...(rfid ? { rfid } : {}),
         bytesPerSecond: rate(bytesPerSecond, 1_000_000),
         cycleMs: rate(cycleMs, 60_000),
         linesPerCycle: rate(linesPerCycle, 256),

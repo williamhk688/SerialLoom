@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import type { EndpointRequest, EndpointSpec, EndpointStatus, HubEndpoint, HubKind, SerialSettings } from "./types";
+import { withRfidDefaults, type EndpointRequest, type EndpointSpec, type EndpointStatus, type HubEndpoint, type HubKind, type SerialSettings } from "./types";
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -72,6 +72,10 @@ export function endpointSubtitle(e: HubEndpoint, running: boolean, status?: Endp
     case "udp":
       return s.settings.destination ? `UDP → ${s.settings.destination}` : "UDP";
     case "replay":
+      if (s.settings.format === "rfidHid") {
+        const rfid = withRfidDefaults(s.settings.rfid);
+        return `${rfid.prefixHex || "—"} … ${rfid.suffixHex || "—"}`;
+      }
       return t(`editor.${s.settings.format}`);
   }
 }

@@ -255,6 +255,17 @@ export const mockApi: Api = {
     endpoint.settings = { ...endpoint.settings, gps, ...(cycleMs ? { cycleMs } : {}) };
     return delay(h);
   },
+  updateRfid: async (id, index, rfid) => {
+    const h = find(id);
+    const endpoint = [h.spec.master, ...h.spec.members][index]?.spec;
+    if (endpoint?.kind !== "replay" || endpoint.settings.format !== "rfidHid") {
+      throw new Error("that endpoint is not an RFID HID bridge");
+    }
+    endpoint.settings = { ...endpoint.settings, rfid };
+    return delay(h);
+  },
+  rfidActivity: async () => delay({ listening: false, forwarded: 0, lines: [] }),
+  rfidClearLog: async () => {},
   deleteHub: async (id, removeVirtual) => {
     const h = find(id);
     hubs.splice(hubs.indexOf(h), 1);

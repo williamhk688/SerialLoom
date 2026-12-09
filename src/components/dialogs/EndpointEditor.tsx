@@ -4,9 +4,10 @@ import { inTauri } from "../../lib/api";
 import { Trash } from "lucide-react";
 import { useStore } from "../../store";
 import {
-  DEFAULT_SERIAL, DEFAULT_GPS, FILE_FORMATS, GPS_FIXES, NMEA_SENTENCES, SOURCE_FORMATS, isGps, withGpsDefaults,
-  type GpsFix, type GpsSettings, type SourceFormat, type EndpointRequest, type ReplayFormat, type ReplaySettings,
-  type SerialSettings,
+  DEFAULT_SERIAL, DEFAULT_GPS, DEFAULT_RFID, FILE_FORMATS, GPS_FIXES, NMEA_SENTENCES, SOURCE_FORMATS, isGps, isRfid,
+  rfidIssue, rfidPreview, withGpsDefaults, withRfidDefaults,
+  type GpsFix, type GpsSettings, type RfidIssue, type RfidSettings, type SourceFormat, type EndpointRequest, type ReplayFormat,
+  type ReplaySettings, type SerialSettings,
 } from "../../lib/types";
 import { useT, type MessageKey } from "../../i18n";
 
@@ -20,7 +21,10 @@ type Kind = Exclude<EndpointRequest["kind"], "replay"> | SourceFormat;
 
 export function replaySource(format: ReplayFormat): EndpointRequest {
   return { kind: "replay", settings: {
-    path: "", format, ...(isGps(format) ? { gps: DEFAULT_GPS } : {}), repeat: true, timestamped: format === "nmea2000",
+    path: "", format,
+    ...(isGps(format) ? { gps: DEFAULT_GPS } : {}),
+    ...(isRfid(format) ? { rfid: DEFAULT_RFID } : {}),
+    repeat: true, timestamped: format === "nmea2000",
     bytesPerSecond: format === "nmea2000" ? 11520 : 480, cycleMs: 1000, linesPerCycle: 1,
   } };
 }
@@ -32,6 +36,7 @@ export function defaultFor(kind: Kind, firstFree?: string): EndpointRequest {
     case "file":
     case "gps0183":
     case "gps2000":
+    case "rfidHid":
       return replaySource(kind);
     case "newVirtual":
       return { kind, name: "COM#" };
@@ -84,7 +89,7 @@ export function EndpointEditor({
     <div className="rounded-xl border border-ink-700 bg-ink-900/60 p-3">
       <div className="flex items-center gap-2">
         {label && <span className="w-20 shrink-0 text-xs font-semibold text-ink-300">{label}</span>}
-        <select className="input w-56 shrink-0" value={value.kind === "replay" ? (isGps(value.settings.format) ? value.settings.format : "file") : value.kind} onChange={(e) => switchKind(e.target.value as Kind)}>
+        <select className="input w-56 shrink-0" value={value.kind === "replay" ? (isGps(value.settings.format) || isRfid(value.settings.format) ? value.settings.format : "file") : value.kind} onChange={(e) => switchKind(e.target.value as Kind)}>
           {KINDS.map((k) => (
             <option key={k} value={k}>
               {t(`editor.${k}`)}
@@ -254,6 +259,52 @@ export function GpsFields({ gps, onChange, nmea0183 }: {
   );
 }
 
+const RFID_ISSUE: Record<RfidIssue, MessageKey> = {
+  prefix: "rfid.invalidPrefix",
+  suffix: "rfid.invalidSuffix",
+  length: "rfid.invalidLength",
+  interval: "rfid.invalidInterval",
+  cooldown: "rfid.invalidCooldown",
+};
+
+/** Prefix, suffix, length, digit filter, key gap and cooldown, plus a hex preview. */
+export function RfidFields({ value, onChange }: { value: RfidSettings; onChange: (rfid: RfidSettings) => void }) {
+  const t = useT();
+  const issue = rfidIssue(value);
+  const preview = rfidPreview(value);
+  const field = (key: "prefixHex" | "suffixHex" | "cardLength" | "maxKeyInterval" | "cooldown", label: MessageKey, placeholder: string) => (
+    <label className="block text-xs text-ink-300">
+      {t(label)}
+      <input className="input mt-1 w-full font-mono" value={String(value[key])} placeholder={placeholder} spellCheck={false}
+        onChange={(event) => onChange({ ...value, [key]: event.target.value })} />
+    </label>
+  );
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        {field("prefixHex", "rfid.prefix", "02")}
+        {field("suffixHex", "rfid.suffix", "03")}
+        {field("cardLength", "rfid.length", "10")}
+        <label className="flex items-end gap-2 pb-2 text-xs text-ink-200">
+          <input type="checkbox" className="accent-loom-500" checked={value.onlyDigits}
+            onChange={(event) => onChange({ ...value, onlyDigits: event.target.checked })} />
+          {t("rfid.digits")}
+        </label>
+        {field("maxKeyInterval", "rfid.interval", "0.05")}
+        {field("cooldown", "rfid.cooldown", "0.8")}
+      </div>
+      {issue && <p className="text-xs text-rose-300">{t(RFID_ISSUE[issue])}</p>}
+      {preview && (
+        <p className="rounded-lg bg-ink-950 px-2.5 py-1.5 font-mono text-[11px] break-all text-sky-300">
+          {t("rfid.preview")}: {preview.hex || "—"}
+          {preview.card ? <span className="mt-0.5 block text-ink-400">{t("rfid.sample", { card: preview.card })}</span> : null}
+        </p>
+      )}
+      <p className="text-[11px] leading-snug text-ink-400">{t("rfid.hint")}</p>
+    </div>
+  );
+}
+
 function ReplaySettingsRow({ value, onChange }: {
   value: ReplaySettings;
   onChange: (settings: ReplaySettings) => void;
@@ -276,6 +327,12 @@ function ReplaySettingsRow({ value, onChange }: {
           onChange={(gps) => onChange({ ...value, gps })} />
         <div className="flex flex-wrap gap-3">{numeric("cycleMs", t("gps.interval"), 60_000)}</div>
       </div>
+    );
+  }
+
+  if (isRfid(value.format)) {
+    return (
+      <RfidFields value={withRfidDefaults(value.rfid)} onChange={(rfid) => onChange({ ...value, rfid })} />
     );
   }
 

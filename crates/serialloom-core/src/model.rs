@@ -84,11 +84,17 @@ pub enum ReplayFormat {
     Nmea2000,
     Gps0183,
     Gps2000,
+    /// USB HID RFID reader (it types the card number) bridged onto the hub.
+    RfidHid,
 }
 
 impl ReplayFormat {
     pub fn is_gps(self) -> bool {
         matches!(self, Self::Gps0183 | Self::Gps2000)
+    }
+
+    pub fn is_rfid(self) -> bool {
+        matches!(self, Self::RfidHid)
     }
 }
 
@@ -156,6 +162,59 @@ fn gps_default_sentences() -> Vec<NmeaSentence> {
     vec![NmeaSentence::Rmc, NmeaSentence::Gga, NmeaSentence::Vtg]
 }
 
+/// RFID HID bridge settings, as typed. Checked when the bridge is saved or
+/// started. Defaults match the eClass bridge: STX, 10 digits, ETX, 50 ms
+/// between keys, 0.8 s anti-repeat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RfidSettings {
+    #[serde(default = "rfid_default_prefix")]
+    pub prefix_hex: String,
+    #[serde(default = "rfid_default_suffix")]
+    pub suffix_hex: String,
+    #[serde(default = "rfid_default_length")]
+    pub card_length: String,
+    /// Missing means on. A bare `bool` default would turn the filter off.
+    #[serde(default = "rfid_default_digits")]
+    pub only_digits: bool,
+    #[serde(default = "rfid_default_interval")]
+    pub max_key_interval: String,
+    #[serde(default = "rfid_default_cooldown")]
+    pub cooldown: String,
+}
+
+fn rfid_default_prefix() -> String {
+    "02".into()
+}
+fn rfid_default_suffix() -> String {
+    "03".into()
+}
+fn rfid_default_length() -> String {
+    "10".into()
+}
+fn rfid_default_digits() -> bool {
+    true
+}
+fn rfid_default_interval() -> String {
+    "0.05".into()
+}
+fn rfid_default_cooldown() -> String {
+    "0.8".into()
+}
+
+impl Default for RfidSettings {
+    fn default() -> Self {
+        Self {
+            prefix_hex: rfid_default_prefix(),
+            suffix_hex: rfid_default_suffix(),
+            card_length: rfid_default_length(),
+            only_digits: rfid_default_digits(),
+            max_key_interval: rfid_default_interval(),
+            cooldown: rfid_default_cooldown(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GpsMotion {
@@ -214,6 +273,8 @@ pub struct ReplaySettings {
     pub format: ReplayFormat,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gps: Option<Box<GpsSettings>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rfid: Option<Box<RfidSettings>>,
     pub repeat: bool,
     pub timestamped: bool,
     pub bytes_per_second: u32,
@@ -285,6 +346,7 @@ impl EndpointSpec {
             EndpointSpec::Replay { settings } => match settings.format {
                 ReplayFormat::Gps0183 => "NMEA 0183 simulator".into(),
                 ReplayFormat::Gps2000 => "NMEA 2000 simulator".into(),
+                ReplayFormat::RfidHid => "RFID HID Bridge".into(),
                 _ => settings.path.clone(),
             },
         }

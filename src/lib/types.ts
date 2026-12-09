@@ -13,10 +13,11 @@ export interface SerialSettings {
 }
 
 export const FILE_FORMATS = ["file", "nmea0183", "nmea2000"] as const;
-export const SOURCE_FORMATS = ["file", "gps0183", "gps2000"] as const;
-export const REPLAY_FORMATS = [...FILE_FORMATS, "gps0183", "gps2000"] as const;
+export const SOURCE_FORMATS = ["file", "gps0183", "gps2000", "rfidHid"] as const;
+export const REPLAY_FORMATS = [...FILE_FORMATS, "gps0183", "gps2000", "rfidHid"] as const;
 export type SourceFormat = typeof SOURCE_FORMATS[number];
 export const isGps = (format: ReplayFormat) => format === "gps0183" || format === "gps2000";
+export const isRfid = (format: ReplayFormat) => format === "rfidHid";
 
 /** NMEA 0183 sentences the GPS simulator can send, in the order it sends them. */
 export const NMEA_SENTENCES = ["RMC", "GGA", "GLL", "GSA", "GSV", "VTG", "ZDA", "HDT"] as const;
@@ -56,12 +57,98 @@ export const DEFAULT_GPS: GpsSettings = {
 
 /** Fills in fields that settings saved before they existed do not have. */
 export const withGpsDefaults = (gps?: Partial<GpsSettings>): GpsSettings => ({ ...DEFAULT_GPS, ...gps });
+
+/** RFID HID bridge settings, as typed. Defaults match the eClass bridge. */
+export interface RfidSettings {
+  prefixHex: string;
+  suffixHex: string;
+  /** Whole number; 0 means any length. */
+  cardLength: string;
+  onlyDigits: boolean;
+  /** Seconds. A longer gap silently clears the buffer. */
+  maxKeyInterval: string;
+  /** Seconds. A second card inside this window is ignored. */
+  cooldown: string;
+}
+
+export const DEFAULT_RFID: RfidSettings = {
+  prefixHex: "02", suffixHex: "03", cardLength: "10", onlyDigits: true,
+  maxKeyInterval: "0.05", cooldown: "0.8",
+};
+
+export const withRfidDefaults = (rfid?: Partial<RfidSettings>): RfidSettings => ({ ...DEFAULT_RFID, ...rfid });
+
+export type RfidIssue = "prefix" | "suffix" | "length" | "interval" | "cooldown";
+
+/** Same checks as the engine: hex like Python's `bytes.fromhex`, then int / float. */
+export function rfidIssue(settings: RfidSettings): RfidIssue | null {
+  if (parseHex(settings.prefixHex) === null) return "prefix";
+  if (parseHex(settings.suffixHex) === null) return "suffix";
+  if (parseCardLength(settings.cardLength) === null) return "length";
+  if (parseFloatText(settings.maxKeyInterval, false) === null) return "interval";
+  if (parseFloatText(settings.cooldown, true) === null) return "cooldown";
+  return null;
+}
+
+function parseHex(text: string): number[] | null {
+  const stripped = text.replace(/[ \t\n\r\f\v]/g, "");
+  if (stripped.length % 2 !== 0 || /[^0-9a-fA-F]/.test(stripped)) return null;
+  const out: number[] = [];
+  for (let i = 0; i < stripped.length; i += 2) out.push(Number.parseInt(stripped.slice(i, i + 2), 16));
+  return out;
+}
+
+function parseCardLength(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^[+]?\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function parseFloatText(text: string, allowZero: boolean): number | null {
+  const trimmed = text.trim();
+  if (!/^[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) return null;
+  return value;
+}
+
+/**
+ * Hex of prefix + an example card + suffix. The example is `0123456789`
+ * repeated to the card length (10 when length is 0). Lengths above 64 are
+ * not expanded: the preview is prefix and suffix only.
+ */
+export function rfidPreview(settings: RfidSettings): { hex: string; card: string } | null {
+  if (rfidIssue(settings)) return null;
+  const prefix = parseHex(settings.prefixHex) ?? [];
+  const suffix = parseHex(settings.suffixHex) ?? [];
+  const length = parseCardLength(settings.cardLength) ?? 0;
+  const n = length === 0 ? 10 : length;
+  const card = n > 64 ? "" : Array.from({ length: n }, (_, i) => String(i % 10)).join("");
+  const bytes = [...prefix, ...[...card].map((ch) => ch.charCodeAt(0)), ...suffix];
+  return { hex: bytes.map((b) => b.toString(16).padStart(2, "0")).join(" "), card };
+}
+
+/** One line of the RFID session log, mirrored from `serialloom_core::rfid`. */
+export type RfidLogLine =
+  | { kind: "sent"; timeMs: number; card: string; hex: string }
+  | { kind: "rejected"; timeMs: number; card: string; reason: string; length: number; expected: number }
+  | { kind: "ignored"; timeMs: number; card: string }
+  | { kind: "info"; timeMs: number; message: string };
+
+export interface RfidActivity {
+  listening: boolean;
+  forwarded: number;
+  lines: RfidLogLine[];
+}
+
 export type ReplayFormat = typeof REPLAY_FORMATS[number];
 
 export interface ReplaySettings {
   path: string;
   format: ReplayFormat;
   gps?: GpsSettings;
+  rfid?: RfidSettings;
   repeat: boolean;
   timestamped: boolean;
   bytesPerSecond: number;

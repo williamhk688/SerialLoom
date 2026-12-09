@@ -133,6 +133,13 @@ pub enum Request {
         #[serde(default)]
         cycle_ms: Option<u32>,
     },
+    /// Changes an RFID HID bridge's settings; a running one takes them on at
+    /// the next key. `index` 0 is the master, then the members.
+    UpdateRfid {
+        id: String,
+        index: usize,
+        rfid: Box<crate::model::RfidSettings>,
+    },
     CreateVirtualPorts {
         names: Vec<String>,
     },
@@ -258,6 +265,7 @@ pub fn execute(engine: &Engine, req: Request) -> Result<Value> {
             gps,
             cycle_ms,
         } => json(engine.update_simulator(&id, index, *gps, cycle_ms)?),
+        Request::UpdateRfid { id, index, rfid } => json(engine.update_rfid(&id, index, *rfid)?),
         Request::CreateVirtualPorts { names } => json(engine.create_virtual_ports(names)?),
         Request::RenameVirtualPort { name, new_name } => json(engine.rename_virtual_port(&name, &new_name)?),
         Request::RemoveVirtualPort { name } => json(engine.remove_virtual_port(&name)?),

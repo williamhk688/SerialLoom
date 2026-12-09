@@ -438,6 +438,57 @@ impl Engine {
         Ok(view)
     }
 
+    /// Changes an RFID HID bridge's settings. They are saved with the
+    /// connection, and a running bridge uses them on the next key. `index`
+    /// 0 is the master, then the members.
+    pub fn update_rfid(&self, id: &str, index: usize, rfid: crate::model::RfidSettings) -> Result<HubView> {
+        let view = {
+            let mut hubs = self.hubs.lock();
+            let idx = position(&hubs, id)?;
+            let entry = &mut hubs[idx];
+            let endpoint = if index == 0 {
+                Some(&mut entry.spec.master)
+            } else {
+                entry.spec.members.get_mut(index - 1)
+            };
+            let Some(EndpointSpec::Replay { settings }) = endpoint.map(|e| &mut e.spec) else {
+                return Err(Error::Invalid("that endpoint is not an RFID HID bridge".into()));
+            };
+            if !settings.format.is_rfid() {
+                return Err(Error::Invalid("that endpoint is not an RFID HID bridge".into()));
+            }
+            crate::rfid::validate_settings(Some(&rfid)).map_err(|e| Error::Invalid(e.to_string()))?;
+            settings.rfid = Some(Box::new(rfid.clone()));
+            if let Some(runtime) = &entry.runtime {
+                runtime.update_rfid(index, rfid);
+            }
+            entry.view()
+        };
+        self.save();
+        Ok(view)
+    }
+
+    /// Session log for one RFID bridge. Empty when that endpoint is not one,
+    /// or the connection is stopped (the log belongs to the running session).
+    pub fn rfid_activity(&self, id: &str, index: usize) -> Result<crate::rfid::RfidActivity> {
+        let hubs = self.hubs.lock();
+        let idx = position(&hubs, id)?;
+        Ok(hubs[idx]
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.rfid_activity(index))
+            .unwrap_or_default())
+    }
+
+    pub fn rfid_clear_log(&self, id: &str, index: usize) -> Result<()> {
+        let hubs = self.hubs.lock();
+        let idx = position(&hubs, id)?;
+        if let Some(runtime) = &hubs[idx].runtime {
+            runtime.rfid_clear_log(index);
+        }
+        Ok(())
+    }
+
     pub fn delete_hub(&self, id: &str, remove_virtual_ports: bool) -> Result<()> {
         let entry = {
             let mut hubs = self.hubs.lock();
@@ -760,6 +811,7 @@ mod tests {
                 path: path.to_string_lossy().into_owned(),
                 format: ReplayFormat::File,
                 gps: None,
+                rfid: None,
                 repeat: false,
                 timestamped: false,
                 bytes_per_second: 1000,

@@ -10,6 +10,8 @@ import type {
   EndpointRequest,
   GpsSettings,
   HelperInfo,
+  RfidActivity,
+  RfidSettings,
   HubStatus,
   HubView,
   MonitorRecord,
@@ -37,6 +39,11 @@ export interface Api {
   updateHub(id: string, name?: string, autostart?: boolean): Promise<HubView>;
   /** Changes a GPS simulator's settings; a running one takes them on at once. Index 0 is the master. */
   updateSimulator(id: string, index: number, gps: GpsSettings, cycleMs?: number): Promise<HubView>;
+  /** Changes an RFID HID bridge's settings; a running one uses them on the next key. */
+  updateRfid(id: string, index: number, rfid: RfidSettings): Promise<HubView>;
+  /** Session log for one RFID bridge. Empty when the connection is stopped. */
+  rfidActivity(id: string, index: number): Promise<RfidActivity>;
+  rfidClearLog(id: string, index: number): Promise<void>;
   deleteHub(id: string, removeVirtualPorts: boolean): Promise<void>;
   addMember(id: string, request: EndpointRequest): Promise<HubView>;
   removeMember(id: string, index: number, removeVirtualPort: boolean): Promise<HubView>;
@@ -80,6 +87,9 @@ const tauriApi: Api = {
   stopHub: (id) => invoke("stop_hub", { id }),
   updateHub: (id, name, autostart) => invoke("update_hub", { id, name, autostart }),
   updateSimulator: (id, index, gps, cycleMs) => invoke("update_simulator", { id, index, gps, cycleMs }),
+  updateRfid: (id, index, rfid) => invoke("update_rfid", { id, index, rfid }),
+  rfidActivity: (id, index) => invoke("rfid_activity", { id, index }),
+  rfidClearLog: (id, index) => invoke("rfid_clear_log", { id, index }),
   deleteHub: (id, removeVirtualPorts) => invoke("delete_hub", { id, removeVirtualPorts }),
   addMember: (id, request) => invoke("add_member", { id, request }),
   removeMember: (id, index, removeVirtualPort) =>

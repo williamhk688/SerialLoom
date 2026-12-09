@@ -1,10 +1,10 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { Rate } from "../store";
 import type { EndpointStatus, HubEndpoint, HubView, PortInfo, PortKind } from "../lib/types";
-import { isGps } from "../lib/types";
+import { isGps, isRfid } from "../lib/types";
 import { endpointSubtitle, endpointTitle, HUB_COLOR } from "../lib/format";
 
-export type EndpointIcon = PortKind | "tcp" | "replay" | "gps";
+export type EndpointIcon = PortKind | "tcp" | "replay" | "gps" | "rfid";
 
 export interface EndpointNodeData extends Record<string, unknown> {
   title: string;
@@ -58,7 +58,11 @@ const ROW = 104;
 const GAP = 72;
 
 function iconFor(e: HubEndpoint, ports: PortInfo[]): EndpointIcon {
-  if (e.spec.kind === "replay") return isGps(e.spec.settings.format) ? "gps" : "replay";
+  if (e.spec.kind === "replay") {
+    if (isGps(e.spec.settings.format)) return "gps";
+    if (isRfid(e.spec.settings.format)) return "rfid";
+    return "replay";
+  }
   if (e.spec.kind === "virtual") return "virtual";
   if (e.spec.kind !== "serial") return "tcp";
   const name = e.spec.port.toUpperCase();

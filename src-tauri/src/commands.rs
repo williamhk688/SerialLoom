@@ -275,6 +275,30 @@ pub async fn update_simulator(
 }
 
 #[tauri::command]
+pub async fn update_rfid(
+    state: State<'_, AppState>,
+    id: String,
+    index: usize,
+    rfid: RfidSettings,
+) -> CmdResult<HubView> {
+    blocking(&state, move |e| e.update_rfid(&id, index, rfid)).await
+}
+
+#[tauri::command]
+pub async fn rfid_activity(
+    state: State<'_, AppState>,
+    id: String,
+    index: usize,
+) -> CmdResult<serialloom_core::rfid::RfidActivity> {
+    blocking(&state, move |e| e.rfid_activity(&id, index)).await
+}
+
+#[tauri::command]
+pub async fn rfid_clear_log(state: State<'_, AppState>, id: String, index: usize) -> CmdResult<()> {
+    blocking(&state, move |e| e.rfid_clear_log(&id, index)).await
+}
+
+#[tauri::command]
 pub async fn capture_link(
     state: State<'_, AppState>,
     id: String,

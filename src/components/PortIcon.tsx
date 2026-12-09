@@ -1,4 +1,4 @@
-import { Bluetooth, Cable, Cpu, FileInput, Globe, Plug, Satellite, Usb } from "lucide-react";
+import { Bluetooth, Cable, Cpu, FileInput, Globe, Nfc, Plug, Satellite, Usb } from "lucide-react";
 import type { EndpointIcon } from "./graph";
 import { useT } from "../i18n";
 
@@ -10,6 +10,7 @@ const ICONS = {
   tcp: Globe,
   replay: FileInput,
   gps: Satellite,
+  rfid: Nfc,
   unknown: Plug,
 } as const;
 
@@ -21,6 +22,7 @@ export const KIND_COLOR: Record<EndpointIcon, string> = {
   tcp: "#34d399",
   replay: "#f0abfc",
   gps: "#67e8f9",
+  rfid: "#fbbf24",
   unknown: "#94a3b8",
 };
 

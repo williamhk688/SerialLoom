@@ -27,6 +27,9 @@ pub mod logging;
 pub mod model;
 pub mod ports;
 mod replay;
+pub mod rfid;
+#[cfg(windows)]
+mod rfid_hook;
 mod udp;
 pub mod usbip;
 #[cfg(windows)]

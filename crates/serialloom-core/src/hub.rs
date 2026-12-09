@@ -228,6 +228,8 @@ struct Shared {
     captures: Vec<Mutex<Option<Capture>>>,
     /// Per endpoint: a GPS simulator's settings, which can change while it runs.
     simulators: Vec<Option<Arc<Mutex<crate::gps::LiveSettings>>>>,
+    /// Per endpoint: an RFID HID bridge, whose filter runs on the reader thread.
+    rfids: Vec<Option<Arc<crate::rfid::RfidShared>>>,
 }
 
 impl Shared {
@@ -491,6 +493,16 @@ impl HubRuntime {
                     _ => None,
                 })
                 .collect(),
+            rfids: endpoints
+                .iter()
+                .map(|e| match e {
+                    EndpointSpec::Replay { settings } if settings.format.is_rfid() => {
+                        let rfid = settings.rfid.as_deref().cloned().unwrap_or_default();
+                        Some(Arc::new(crate::rfid::RfidShared::new(rfid)))
+                    }
+                    _ => None,
+                })
+                .collect(),
         });
 
         let mut threads = Vec::with_capacity(2 * count);
@@ -538,6 +550,33 @@ impl HubRuntime {
         live.gps = gps;
         live.cycle_ms = cycle_ms;
         live.version += 1;
+        true
+    }
+
+    /// Gives a running RFID bridge new settings (already checked).
+    pub(crate) fn update_rfid(&self, index: usize, settings: crate::model::RfidSettings) -> bool {
+        let Some(Some(shared)) = self.shared.rfids.get(index) else {
+            return false;
+        };
+        let mut live = shared.live.lock();
+        live.settings = settings;
+        live.version += 1;
+        true
+    }
+
+    pub(crate) fn rfid_activity(&self, index: usize) -> Option<crate::rfid::RfidActivity> {
+        self.shared
+            .rfids
+            .get(index)?
+            .as_ref()
+            .map(|shared| shared.activity())
+    }
+
+    pub(crate) fn rfid_clear_log(&self, index: usize) -> bool {
+        let Some(Some(shared)) = self.shared.rfids.get(index) else {
+            return false;
+        };
+        shared.clear_log();
         true
     }
 
@@ -609,12 +648,32 @@ fn run_endpoint(idx: usize, spec: EndpointSpec, driver: &Arc<dyn PortDriver>, sh
                 counters.connected.store(true, Ordering::Relaxed);
                 shared.route(idx, data);
             };
-            let result = match shared.simulators[idx].clone() {
-                Some(live) => crate::replay::run_gps(settings.format, &live, || shared.stopped(), emit),
-                None => crate::replay::run(settings, || shared.stopped(), emit),
+            let result = if settings.format.is_rfid() {
+                match shared.rfids[idx].clone() {
+                    Some(bridge) => crate::rfid::run(
+                        &bridge,
+                        || shared.stopped(),
+                        emit,
+                        |up| counters.connected.store(up, Ordering::Relaxed),
+                    ),
+                    None => Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "RFID HID bridge has no settings",
+                    )),
+                }
+            } else {
+                match shared.simulators[idx].clone() {
+                    Some(live) => crate::replay::run_gps(settings.format, &live, || shared.stopped(), emit),
+                    None => crate::replay::run(settings, || shared.stopped(), emit),
+                }
             };
             if let Err(error) = result {
-                counters.set_error(format!("replay failed: {error}"));
+                let kind = if settings.format.is_rfid() {
+                    "RFID HID bridge"
+                } else {
+                    "replay"
+                };
+                counters.set_error(format!("{kind} failed: {error}"));
             }
         }
         EndpointSpec::Virtual { port } => virtual_loop(idx, port, driver.as_ref(), &shared),
@@ -1120,6 +1179,7 @@ mod tests {
             monitor: Mutex::new(Monitor::default()),
             captures: (0..n).map(|_| Mutex::new(None)).collect(),
             simulators: (0..n).map(|_| None).collect(),
+            rfids: (0..n).map(|_| None).collect(),
         }
     }
 

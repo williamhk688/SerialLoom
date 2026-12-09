@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, Eraser, Pause, Pencil, Play, Plus, Square, Trash, X } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "../store";
-import { api } from "../lib/api";
+import { api, errorText, inTauri } from "../lib/api";
 import { HUB_COLOR, hubLabel, ascii, endpointSubtitle, endpointTitle, formatBytes, formatRate, hex, speedMismatch } from "../lib/format";
 import { HUB_ICON } from "./nodes/HubNode";
-import { isGps, withGpsDefaults, type HubView, type MonitorRecord, type ReplaySettings } from "../lib/types";
+import {
+  isGps, isRfid, withGpsDefaults, withRfidDefaults,
+  type HubView, type MonitorRecord, type ReplaySettings, type RfidActivity, type RfidLogLine, type RfidSettings,
+} from "../lib/types";
 import { useT } from "../i18n";
-import { GpsFields } from "./dialogs/EndpointEditor";
+import { GpsFields, RfidFields } from "./dialogs/EndpointEditor";
 
 export function Inspector() {
   const { selection, hubs, select } = useStore();
@@ -211,6 +214,9 @@ function HubInspector({ hub }: { hub: HubView }) {
             // Remounts with the saved values after each change.
             <GpsPanel key={`${i}:${JSON.stringify(e.spec.settings)}`} hubId={spec.id} index={i}
               settings={e.spec.settings} running={status.running} />
+          ) : e.spec.kind === "replay" && isRfid(e.spec.settings.format) ? (
+            <RfidPanel key={`${spec.id}:${i}`} hubId={spec.id} index={i}
+              settings={e.spec.settings} running={status.running} />
           ) : null,
         )}
         <TrafficMonitor hub={hub} />
@@ -259,6 +265,141 @@ function GpsPanel({ hubId, index, settings, running }: {
       </div>
     </section>
   );
+}
+
+function sameRfid(a: RfidSettings, b: RfidSettings) {
+  return a.prefixHex === b.prefixHex && a.suffixHex === b.suffixHex && a.cardLength === b.cardLength
+    && a.onlyDigits === b.onlyDigits && a.maxKeyInterval === b.maxKeyInterval && a.cooldown === b.cooldown;
+}
+
+function logClock(timeMs: number) {
+  return new Date(timeMs).toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** Settings auto-save into the connection. The log is this running session only. */
+function RfidPanel({ hubId, index, settings, running }: {
+  hubId: string;
+  index: number;
+  settings: ReplaySettings;
+  running: boolean;
+}) {
+  const { refresh } = useStore();
+  const t = useT();
+  const saved = withRfidDefaults(settings.rfid);
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const [rfid, setRfid] = useState(saved);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<RfidActivity>({ listening: false, forwarded: 0, lines: [] });
+  const generation = useRef(0);
+  const logBox = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setRfid(withRfidDefaults(settings.rfid));
+    setActivity({ listening: false, forwarded: 0, lines: [] });
+    // A different bridge (or a fresh mount) starts from the saved values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hubId, index]);
+
+  useEffect(() => {
+    if (sameRfid(rfid, savedRef.current)) {
+      setSaveError(null);
+      return;
+    }
+    const snapshot = rfid;
+    const mine = ++generation.current;
+    const timer = setTimeout(() => {
+      void api.updateRfid(hubId, index, snapshot).then(() => {
+        if (generation.current === mine) {
+          setSaveError(null);
+          void refresh();
+        }
+      }).catch((error: unknown) => {
+        if (generation.current === mine) setSaveError(errorText(error));
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [rfid, hubId, index, refresh]);
+
+  useEffect(() => {
+    if (!running) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const next = await api.rfidActivity(hubId, index);
+        if (alive) setActivity(next);
+      } catch {
+        /* the connection may have been deleted */
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 400);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [running, hubId, index]);
+
+  useEffect(() => {
+    const box = logBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [activity.lines.length]);
+
+  return (
+    <section className="border-t border-ink-700/70 px-5 py-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h4 className="label mb-0">{t("editor.rfidHid")}</h4>
+        <span className={`text-[11px] font-semibold ${activity.listening ? "text-emerald-300" : "text-ink-400"}`}>
+          {activity.listening ? t("rfid.listening") : t("rfid.stopped")}
+        </span>
+      </div>
+      <RfidFields value={rfid} onChange={setRfid} />
+      {saveError && <p className="mt-2 text-xs text-rose-300">{saveError}</p>}
+      {!inTauri && <p className="mt-2 text-[11px] text-ink-400">{t("rfid.windowsOnly")}</p>}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-ink-200">{t("rfid.forwarded", { count: activity.forwarded })}</span>
+        <button className="btn-ghost px-2 py-1 text-xs" onClick={() => {
+          setActivity((current) => ({ ...current, lines: [] }));
+          void api.rfidClearLog(hubId, index).catch(() => {});
+        }}>{t("rfid.clear")}</button>
+      </div>
+      <h5 className="mt-2 text-[11px] font-semibold tracking-wide text-ink-400 uppercase">{t("rfid.log")}</h5>
+      <div ref={logBox} className="mt-1 max-h-48 overflow-y-auto rounded-lg bg-ink-950 px-2.5 py-2 font-mono text-[11px] leading-relaxed">
+        {activity.lines.length === 0
+          ? <p className="text-ink-500">{activity.listening ? t("rfid.listening") : t("rfid.stopped")}</p>
+          : activity.lines.map((line, i) => <RfidLogRow key={`${line.kind}:${"timeMs" in line ? line.timeMs : i}:${i}`} line={line} />)}
+      </div>
+    </section>
+  );
+}
+
+function RfidLogRow({ line }: { line: RfidLogLine }) {
+  const t = useT();
+  const time = logClock(line.timeMs);
+  let text = "";
+  let color = "text-sky-300";
+  switch (line.kind) {
+    case "sent":
+      text = t("rfid.sent", { hex: line.hex });
+      color = "text-emerald-300";
+      break;
+    case "rejected":
+      text = line.reason === "digits"
+        ? t("rfid.rejectedDigits", { card: line.card })
+        : t("rfid.rejectedLength", { card: line.card, length: line.length, expected: line.expected });
+      color = "text-amber-300";
+      break;
+    case "ignored":
+      text = t("rfid.ignored", { card: line.card });
+      color = "text-amber-300";
+      break;
+    case "info":
+      text = line.message === "listening" ? t("rfid.listening")
+        : line.message === "queue" ? t("rfid.queue")
+        : line.message;
+      break;
+  }
+  return <p className={color}><span className="text-ink-500">[{time}] </span>{text}</p>;
 }
 
 function TrafficMonitor({ hub }: { hub: HubView }) {

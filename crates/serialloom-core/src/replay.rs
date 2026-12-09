@@ -16,6 +16,9 @@ pub fn validate(settings: &ReplaySettings) -> io::Result<()> {
     if settings.format.is_gps() {
         return crate::gps::Config::parse(settings.gps.as_deref()).map(|_| ());
     }
+    if settings.format.is_rfid() {
+        return crate::rfid::validate_settings(settings.rfid.as_deref());
+    }
     if !Path::new(settings.path.trim()).is_absolute() {
         return Err(invalid("choose an absolute replay file path"));
     }
@@ -263,6 +266,7 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             format,
             gps: None,
+            rfid: None,
             repeat: false,
             timestamped,
             bytes_per_second: 100,
