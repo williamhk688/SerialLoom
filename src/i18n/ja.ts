@@ -91,6 +91,8 @@ export const ja: Messages = {
   "rfid.invalidCooldown": "連打防止は 0 以上の数です（例: 0.8）。",
   "rfid.queue": "キーキューが満杯のため、打鍵を 1 つ捨てました。",
   "rfid.windowsOnly": "Windows では、動作中のブリッジがキーボードを監視します。ここでは送るパケットを表示しています。",
+  "rfid.reconnecting": "再接続中。3 秒後に再試行します",
+  "rfid.retry": "待ち受けが止まりました: {error}。3 秒後に再試行します。",
   "trace.destination": "キャプチャ先",
   "trace.interactive": "対話型トレース",
   "trace.file": "ファイルに記録",

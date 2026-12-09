@@ -264,7 +264,7 @@ export const mockApi: Api = {
     endpoint.settings = { ...endpoint.settings, rfid };
     return delay(h);
   },
-  rfidActivity: async () => delay({ listening: false, forwarded: 0, lines: [] }),
+  rfidActivity: async () => delay({ listening: false, phase: "stopped", forwarded: 0, lines: [] }),
   rfidClearLog: async () => {},
   deleteHub: async (id, removeVirtual) => {
     const h = find(id);

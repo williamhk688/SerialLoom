@@ -101,6 +101,8 @@ export const replayMessages = {
   "rfid.invalidCooldown": "Anti-repeat cooldown must be a number, 0 or more, for example 0.8.",
   "rfid.queue": "Key queue full; a keystroke was dropped.",
   "rfid.windowsOnly": "On Windows, a running bridge listens to the keyboard. This view shows the packet it would send.",
+  "rfid.reconnecting": "Reconnecting, retrying in 3 seconds",
+  "rfid.retry": "Listener stopped: {error}. Retrying in 3 seconds.",
 };
 
 export const en = {

@@ -17,12 +17,18 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 #[cfg(any(windows, test))]
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 #[cfg(windows)]
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// How long to wait before listening again after the hook or the worker dies.
+/// Same interval as the Python bridge's `RECONNECT_INTERVAL_SEC`.
+pub(crate) const RECONNECT_INTERVAL: Duration = Duration::from_secs(3);
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -316,10 +322,13 @@ pub enum RfidLogLine {
         time_ms: u64,
         card: String,
     },
-    /// `message` is `"listening"`, `"queue"`, or an operating-system error.
+    /// `message` is `"listening"`, `"queue"`, or `"reconnecting"`.
+    /// `detail` is the error text for `"reconnecting"`.
     Info {
         time_ms: u64,
         message: String,
+        #[serde(default)]
+        detail: String,
     },
 }
 
@@ -327,13 +336,21 @@ pub enum RfidLogLine {
 #[serde(rename_all = "camelCase")]
 pub struct RfidActivity {
     pub listening: bool,
+    /// `"stopped"`, `"listening"`, or `"reconnecting"`.
+    #[serde(default = "phase_stopped")]
+    pub phase: String,
     pub forwarded: u64,
     pub lines: Vec<RfidLogLine>,
+}
+
+fn phase_stopped() -> String {
+    "stopped".into()
 }
 
 #[derive(Debug, Default)]
 struct ActivityInner {
     listening: bool,
+    phase: String,
     forwarded: u64,
     lines: Vec<RfidLogLine>,
 }
@@ -342,6 +359,11 @@ impl ActivityInner {
     fn snapshot(&self) -> RfidActivity {
         RfidActivity {
             listening: self.listening,
+            phase: if self.phase.is_empty() {
+                phase_stopped()
+            } else {
+                self.phase.clone()
+            },
             forwarded: self.forwarded,
             lines: self.lines.clone(),
         }
@@ -427,8 +449,77 @@ impl RfidShared {
     }
 }
 
+/// Why one listen attempt ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ListenEnd {
+    /// The user stopped the source. Do not try again.
+    Stopped,
+    /// The hook or the worker died while the source should keep running.
+    Failed { message: String },
+}
+
+/// Calls `attempt` until it stops cleanly or `stopped` becomes true.
+/// A failure (including a panic) is reported and, unless the source was
+/// stopped during the wait, tried again after `interval`.
+pub(crate) fn supervise(
+    stopped: &impl Fn() -> bool,
+    interval: Duration,
+    mut wait: impl FnMut(Duration) -> bool,
+    mut on_failure: impl FnMut(&str),
+    mut attempt: impl FnMut() -> ListenEnd,
+) {
+    loop {
+        if stopped() {
+            return;
+        }
+        let end = match catch_unwind(AssertUnwindSafe(&mut attempt)) {
+            Ok(end) => end,
+            Err(payload) => ListenEnd::Failed {
+                message: panic_message(&payload),
+            },
+        };
+        match end {
+            ListenEnd::Stopped => return,
+            ListenEnd::Failed { message } => {
+                if stopped() {
+                    return;
+                }
+                on_failure(&message);
+                // `wait` returns false when the source is stopped mid-wait.
+                if !wait(interval) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        format!("listener panicked: {text}")
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        format!("listener panicked: {text}")
+    } else {
+        "listener panicked".into()
+    }
+}
+
+/// Sleeps `total`, in short steps. Returns false if `stopped` becomes true.
+fn wait_unless_stopped(total: Duration, stopped: &impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + total;
+    while !stopped() {
+        let now = Instant::now();
+        if now >= deadline {
+            return true;
+        }
+        std::thread::sleep((deadline - now).min(Duration::from_millis(50)));
+    }
+    false
+}
+
 /// Listens (on Windows) and feeds accepted packets to `emit`, which routes
-/// them to the connected virtual port. Returns when `stopped` is true.
+/// them to the connected virtual port. A dead hook or worker is logged and
+/// tried again every [`RECONNECT_INTERVAL`] until `stopped` is true.
 pub(crate) fn run(
     shared: &Arc<RfidShared>,
     stopped: impl Fn() -> bool,
@@ -456,20 +547,70 @@ fn run_inner(
     shared: &Arc<RfidShared>,
     stopped: &impl Fn() -> bool,
     mut emit: impl FnMut(&[u8]),
-    mut set_connected: impl FnMut(bool),
+    set_connected: impl FnMut(bool),
 ) -> io::Result<()> {
-    let mut active = parse_settings(Some(&shared.live.lock().settings))
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
+    // One thread owns both closures, and they run one at a time.
+    let setter = std::cell::RefCell::new(set_connected);
+    supervise(
+        stopped,
+        RECONNECT_INTERVAL,
+        |interval| wait_unless_stopped(interval, stopped),
+        |message| {
+            setter.borrow_mut()(false);
+            note_retry(shared, message);
+        },
+        || listen_session(shared, stopped, &mut emit, &mut |up| setter.borrow_mut()(up)),
+    );
+    setter.borrow_mut()(false);
+    let mut activity = shared.activity.lock();
+    activity.listening = false;
+    activity.phase = phase_stopped();
+    Ok(())
+}
+
+#[cfg(windows)]
+fn note_retry(shared: &RfidShared, message: &str) {
+    let mut activity = shared.activity.lock();
+    activity.listening = false;
+    activity.phase = "reconnecting".into();
+    activity.push(RfidLogLine::Info {
+        time_ms: unix_ms(now_unix_secs()),
+        message: "reconnecting".into(),
+        detail: message.to_string(),
+    });
+}
+
+/// One attempt: install the hook and read until it dies or the user stops.
+#[cfg(windows)]
+fn listen_session(
+    shared: &RfidShared,
+    stopped: &impl Fn() -> bool,
+    emit: &mut impl FnMut(&[u8]),
+    set_connected: &mut impl FnMut(bool),
+) -> ListenEnd {
+    let mut active = match parse_settings(Some(&shared.live.lock().settings)) {
+        Ok(active) => active,
+        Err(message) => return ListenEnd::Failed { message },
+    };
     let mut version = shared.live.lock().version;
     let mut filter = RfidFilter::new();
-    let session = crate::rfid_hook::listen(Arc::clone(&shared.dropped))?;
+    let session = match crate::rfid_hook::listen(Arc::clone(&shared.dropped)) {
+        Ok(session) => session,
+        Err(error) => {
+            return ListenEnd::Failed {
+                message: error.to_string(),
+            };
+        }
+    };
     set_connected(true);
     {
         let mut activity = shared.activity.lock();
         activity.listening = true;
+        activity.phase = "listening".into();
         activity.push(RfidLogLine::Info {
             time_ms: unix_ms(now_unix_secs()),
             message: "listening".into(),
+            detail: String::new(),
         });
     }
     let mut seen_dropped = 0_u64;
@@ -492,12 +633,24 @@ fn run_inner(
             shared.activity.lock().push(RfidLogLine::Info {
                 time_ms: unix_ms(now_unix_secs()),
                 message: "queue".into(),
+                detail: String::new(),
             });
         }
         let key = match session.recv_timeout(Duration::from_millis(50)) {
             Ok(key) => key,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                if stopped() {
+                    return ListenEnd::Stopped;
+                }
+                let detail = session.failure();
+                let message = if detail.is_empty() {
+                    "keyboard hook thread ended".into()
+                } else {
+                    detail
+                };
+                return ListenEnd::Failed { message };
+            }
         };
         let Some(name) = logical_key(key.vk, key.shift, key.caps) else {
             continue;
@@ -508,11 +661,7 @@ fn run_inner(
         }
         shared.activity.lock().record(&decision, key.unix_secs);
     }
-
-    set_connected(false);
-    shared.activity.lock().listening = false;
-    drop(session);
-    Ok(())
+    ListenEnd::Stopped
 }
 
 #[cfg(test)]
@@ -923,6 +1072,88 @@ mod tests {
             }
             other => panic!("expected the RFID source, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_failed_listen_retries_after_three_seconds_until_it_stops() {
+        assert_eq!(RECONNECT_INTERVAL, Duration::from_secs(3));
+        let mut attempts = 0;
+        let mut waits = Vec::new();
+        let mut failures = Vec::new();
+        supervise(
+            &|| false,
+            RECONNECT_INTERVAL,
+            |interval| {
+                waits.push(interval);
+                true
+            },
+            |message| failures.push(message.to_string()),
+            || {
+                attempts += 1;
+                if attempts < 3 {
+                    ListenEnd::Failed {
+                        message: format!("hook died {attempts}"),
+                    }
+                } else {
+                    ListenEnd::Stopped
+                }
+            },
+        );
+        assert_eq!(attempts, 3);
+        assert_eq!(waits, vec![RECONNECT_INTERVAL, RECONNECT_INTERVAL]);
+        assert_eq!(failures, vec!["hook died 1".to_string(), "hook died 2".into()]);
+    }
+
+    #[test]
+    fn stopping_does_not_retry_and_a_panic_does() {
+        let mut attempts = 0;
+        supervise(
+            &|| false,
+            RECONNECT_INTERVAL,
+            |_| true,
+            |_| {},
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    panic!("hook thread exploded");
+                }
+                ListenEnd::Stopped
+            },
+        );
+        assert_eq!(attempts, 2);
+
+        let mut ran = false;
+        supervise(
+            &|| true,
+            RECONNECT_INTERVAL,
+            |_| panic!("should not wait"),
+            |_| panic!("should not log a failure"),
+            || {
+                ran = true;
+                ListenEnd::Stopped
+            },
+        );
+        assert!(!ran);
+
+        let mut attempts = 0;
+        let mut waited = false;
+        supervise(
+            &|| false,
+            RECONNECT_INTERVAL,
+            |_| {
+                waited = true;
+                false
+            },
+            |message| assert_eq!(message, "channel disconnected"),
+            || {
+                attempts += 1;
+                ListenEnd::Failed {
+                    message: "channel disconnected".into(),
+                }
+            },
+        );
+        assert_eq!(attempts, 1);
+        assert!(waited);
     }
 
     #[cfg(not(windows))]

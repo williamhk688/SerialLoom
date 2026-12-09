@@ -91,6 +91,8 @@ export const de: Messages = {
   "rfid.invalidCooldown": "Der Wiederholschutz muss eine Zahl ab 0 sein, zum Beispiel 0.8.",
   "rfid.queue": "Tastenwarteschlange voll; ein Tastendruck wurde verworfen.",
   "rfid.windowsOnly": "Unter Windows hört eine laufende Brücke auf die Tastatur. Hier sieht man das Paket, das sie senden würde.",
+  "rfid.reconnecting": "Verbindung wird wiederhergestellt, neuer Versuch in 3 Sekunden",
+  "rfid.retry": "Zuhören beendet: {error}. Neuer Versuch in 3 Sekunden.",
   "trace.destination": "Aufzeichnungsziel",
   "trace.interactive": "Interaktive Aufzeichnung",
   "trace.file": "In Datei aufzeichnen",

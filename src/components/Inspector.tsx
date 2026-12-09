@@ -290,13 +290,13 @@ function RfidPanel({ hubId, index, settings, running }: {
   savedRef.current = saved;
   const [rfid, setRfid] = useState(saved);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [activity, setActivity] = useState<RfidActivity>({ listening: false, forwarded: 0, lines: [] });
+  const [activity, setActivity] = useState<RfidActivity>({ listening: false, phase: "stopped", forwarded: 0, lines: [] });
   const generation = useRef(0);
   const logBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setRfid(withRfidDefaults(settings.rfid));
-    setActivity({ listening: false, forwarded: 0, lines: [] });
+    setActivity({ listening: false, phase: "stopped", forwarded: 0, lines: [] });
     // A different bridge (or a fresh mount) starts from the saved values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hubId, index]);
@@ -349,8 +349,8 @@ function RfidPanel({ hubId, index, settings, running }: {
     <section className="border-t border-ink-700/70 px-5 py-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h4 className="label mb-0">{t("editor.rfidHid")}</h4>
-        <span className={`text-[11px] font-semibold ${activity.listening ? "text-emerald-300" : "text-ink-400"}`}>
-          {activity.listening ? t("rfid.listening") : t("rfid.stopped")}
+        <span className={`text-[11px] font-semibold ${rfidPhaseClass(activity)}`}>
+          {t(rfidPhaseKey(activity))}
         </span>
       </div>
       <RfidFields value={rfid} onChange={setRfid} />
@@ -366,11 +366,24 @@ function RfidPanel({ hubId, index, settings, running }: {
       <h5 className="mt-2 text-[11px] font-semibold tracking-wide text-ink-400 uppercase">{t("rfid.log")}</h5>
       <div ref={logBox} className="mt-1 max-h-48 overflow-y-auto rounded-lg bg-ink-950 px-2.5 py-2 font-mono text-[11px] leading-relaxed">
         {activity.lines.length === 0
-          ? <p className="text-ink-500">{activity.listening ? t("rfid.listening") : t("rfid.stopped")}</p>
+          ? <p className="text-ink-500">{t(rfidPhaseKey(activity))}</p>
           : activity.lines.map((line, i) => <RfidLogRow key={`${line.kind}:${"timeMs" in line ? line.timeMs : i}:${i}`} line={line} />)}
       </div>
     </section>
   );
+}
+
+function rfidPhaseKey(activity: RfidActivity): "rfid.listening" | "rfid.reconnecting" | "rfid.stopped" {
+  if (activity.phase === "reconnecting") return "rfid.reconnecting";
+  if (activity.phase === "listening" || activity.listening) return "rfid.listening";
+  return "rfid.stopped";
+}
+
+function rfidPhaseClass(activity: RfidActivity) {
+  const phase = rfidPhaseKey(activity);
+  if (phase === "rfid.listening") return "text-emerald-300";
+  if (phase === "rfid.reconnecting") return "text-amber-300";
+  return "text-ink-400";
 }
 
 function RfidLogRow({ line }: { line: RfidLogLine }) {
@@ -394,9 +407,14 @@ function RfidLogRow({ line }: { line: RfidLogLine }) {
       color = "text-amber-300";
       break;
     case "info":
-      text = line.message === "listening" ? t("rfid.listening")
-        : line.message === "queue" ? t("rfid.queue")
-        : line.message;
+      if (line.message === "reconnecting") {
+        text = t("rfid.retry", { error: line.detail ?? "" });
+        color = "text-amber-300";
+      } else {
+        text = line.message === "listening" ? t("rfid.listening")
+          : line.message === "queue" ? t("rfid.queue")
+          : line.message;
+      }
       break;
   }
   return <p className={color}><span className="text-ink-500">[{time}] </span>{text}</p>;

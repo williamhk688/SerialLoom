@@ -91,6 +91,8 @@ export const fr = {
   "rfid.invalidCooldown": "La pause anti-répétition doit être un nombre supérieur ou égal à 0, par exemple 0.8.",
   "rfid.queue": "File de touches pleine ; une frappe a été ignorée.",
   "rfid.windowsOnly": "Sous Windows, un pont en marche écoute le clavier. Ici s’affiche le paquet qu’il enverrait.",
+  "rfid.reconnecting": "Reconnexion, nouvel essai dans 3 secondes",
+  "rfid.retry": "L’écoute s’est arrêtée : {error}. Nouvel essai dans 3 secondes.",
   "trace.destination": "Destination de la capture",
   "trace.interactive": "Trace interactive",
   "trace.file": "Enregistrer dans un fichier",

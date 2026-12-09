@@ -91,6 +91,8 @@ export const ko: Messages = {
   "rfid.invalidCooldown": "연속 입력 방지는 0 이상의 숫자여야 합니다. 예: 0.8.",
   "rfid.queue": "키 큐가 가득 차 키 입력을 하나 버렸습니다.",
   "rfid.windowsOnly": "Windows에서 실행 중인 브리지는 키보드를 듣습니다. 여기서는 보낼 패킷을 보여 줍니다.",
+  "rfid.reconnecting": "다시 연결 중, 3초 후 재시도",
+  "rfid.retry": "수신이 멈췄습니다: {error}. 3초 후 재시도합니다.",
   "trace.destination": "캡처 대상",
   "trace.interactive": "대화형 추적",
   "trace.file": "파일에 기록",

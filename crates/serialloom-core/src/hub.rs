@@ -649,6 +649,10 @@ fn run_endpoint(idx: usize, spec: EndpointSpec, driver: &Arc<dyn PortDriver>, sh
                 shared.route(idx, data);
             };
             let result = if settings.format.is_rfid() {
+                // `rfid::run` stays in this thread and retries a dead hook
+                // itself, the way `serial_loop` retries a dropped port. It
+                // returns only when the hub stops (or this platform cannot
+                // listen). The wait is 3 seconds, the RFID bridge interval.
                 match shared.rfids[idx].clone() {
                     Some(bridge) => crate::rfid::run(
                         &bridge,

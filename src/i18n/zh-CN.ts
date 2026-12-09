@@ -91,6 +91,8 @@ export const zhCN: Messages = {
   "rfid.invalidCooldown": "防连拍冷却必须是大于或等于 0 的数字，例如 0.8。",
   "rfid.queue": "按键队列已满，已丢弃一次按键。",
   "rfid.windowsOnly": "在 Windows 上，运行中的桥接会监听键盘。此处显示将要送出的封包。",
+  "rfid.reconnecting": "正在重连，3 秒后重试",
+  "rfid.retry": "监听已中断：{error}。3 秒后重试。",
   "trace.destination": "捕获目标",
   "trace.interactive": "交互式跟踪",
   "trace.file": "记录到文件",

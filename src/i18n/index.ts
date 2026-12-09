@@ -13,6 +13,7 @@ export const LANGUAGES = [
   { code: "pt-BR", name: "Português (Brasil)" },
   { code: "ru", name: "Русский" },
   { code: "zh-CN", name: "简体中文" },
+  { code: "zh-Hant", name: "繁體中文" },
   { code: "ja", name: "日本語" },
   { code: "ko", name: "한국어" },
 ] as const;
@@ -28,6 +29,7 @@ const LOADERS: Record<Exclude<Lang, "en">, () => Promise<Messages>> = {
   "pt-BR": () => import("./pt-BR").then((m) => m.ptBR),
   ru: () => import("./ru").then((m) => m.ru),
   "zh-CN": () => import("./zh-CN").then((m) => m.zhCN),
+  "zh-Hant": () => import("./zh-Hant").then((m) => m.zhHant),
   ja: () => import("./ja").then((m) => m.ja),
   ko: () => import("./ko").then((m) => m.ko),
 };
@@ -54,8 +56,7 @@ function isLang(v: unknown): v is Lang {
 /** The supported language closest to a BCP 47 tag, or null. */
 function match(tag: string): Lang | null {
   const t = tag.toLowerCase();
-  // Traditional Chinese readers are better served by English than by Simplified.
-  if (t.startsWith("zh")) return /hant|-tw|-hk|-mo/.test(t) ? null : "zh-CN";
+  if (t.startsWith("zh")) return /hant|-tw|-hk|-mo/.test(t) ? "zh-Hant" : "zh-CN";
   if (t.startsWith("pt")) return "pt-BR";
   const base = t.split("-")[0];
   return LANGUAGES.find((l) => l.code === base)?.code ?? null;

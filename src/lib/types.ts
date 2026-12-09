@@ -134,10 +134,12 @@ export type RfidLogLine =
   | { kind: "sent"; timeMs: number; card: string; hex: string }
   | { kind: "rejected"; timeMs: number; card: string; reason: string; length: number; expected: number }
   | { kind: "ignored"; timeMs: number; card: string }
-  | { kind: "info"; timeMs: number; message: string };
+  | { kind: "info"; timeMs: number; message: string; detail?: string };
 
 export interface RfidActivity {
   listening: boolean;
+  /** `"stopped"`, `"listening"`, or `"reconnecting"`. */
+  phase?: string;
   forwarded: number;
   lines: RfidLogLine[];
 }

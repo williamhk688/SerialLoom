@@ -91,6 +91,8 @@ export const es: Messages = {
   "rfid.invalidCooldown": "La pausa anti-repetición debe ser un número mayor o igual que 0, por ejemplo 0.8.",
   "rfid.queue": "Cola de teclas llena; se descartó una pulsación.",
   "rfid.windowsOnly": "En Windows, un puente en marcha escucha el teclado. Aquí se muestra el paquete que enviaría.",
+  "rfid.reconnecting": "Reconectando, se reintenta en 3 segundos",
+  "rfid.retry": "La escucha se detuvo: {error}. Se reintenta en 3 segundos.",
   "trace.destination": "Destino de captura",
   "trace.interactive": "Captura interactiva",
   "trace.file": "Grabar en archivo",

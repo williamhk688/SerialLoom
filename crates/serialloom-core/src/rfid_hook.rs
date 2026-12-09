@@ -51,11 +51,21 @@ pub(crate) struct HookSession {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
     keys: Receiver<RawKey>,
+    /// Set when `GetMessageW` fails. Empty when the thread exits because of `WM_QUIT`.
+    failure: Arc<std::sync::Mutex<String>>,
 }
 
 impl HookSession {
     pub(crate) fn recv_timeout(&self, timeout: Duration) -> Result<RawKey, RecvTimeoutError> {
         self.keys.recv_timeout(timeout)
+    }
+
+    /// Why the hook thread died, if it was not a clean quit.
+    pub(crate) fn failure(&self) -> String {
+        self.failure
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 }
 
@@ -75,15 +85,20 @@ impl Drop for HookSession {
 pub(crate) fn listen(dropped: Arc<AtomicU64>) -> io::Result<HookSession> {
     let (tx, keys) = sync_channel(256);
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    let thread = std::thread::Builder::new()
-        .name("rfid-hid-hook".into())
-        .spawn(move || hook_thread(tx, dropped, ready_tx))
-        .map_err(|error| io::Error::other(format!("cannot start the keyboard hook thread: {error}")))?;
+    let failure = Arc::new(std::sync::Mutex::new(String::new()));
+    let thread = {
+        let failure = Arc::clone(&failure);
+        std::thread::Builder::new()
+            .name("rfid-hid-hook".into())
+            .spawn(move || hook_thread(tx, dropped, ready_tx, failure))
+            .map_err(|error| io::Error::other(format!("cannot start the keyboard hook thread: {error}")))?
+    };
     match ready_rx.recv() {
         Ok(Ok(thread_id)) => Ok(HookSession {
             thread_id,
             thread: Some(thread),
             keys,
+            failure,
         }),
         Ok(Err(message)) => {
             let _ = thread.join();
@@ -102,6 +117,7 @@ fn hook_thread(
     tx: SyncSender<RawKey>,
     dropped: Arc<AtomicU64>,
     ready: std::sync::mpsc::Sender<Result<u32, String>>,
+    failure: Arc<std::sync::Mutex<String>>,
 ) {
     SLOT.with(|slot| {
         *slot.borrow_mut() = Some(HookSlot {
@@ -140,7 +156,18 @@ fn hook_thread(
     let mut msg = unsafe { std::mem::zeroed::<MSG>() };
     loop {
         let status = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
-        if status == 0 || status == -1 {
+        if status == 0 {
+            // WM_QUIT: the worker is stopping the hook on purpose.
+            break;
+        }
+        if status == -1 {
+            // Windows does not tell us when it silently removes a low-level
+            // hook that timed out. A failed message loop is the failure we
+            // can see; the worker then installs a new hook.
+            let error = io::Error::last_os_error();
+            if let Ok(mut slot) = failure.lock() {
+                *slot = format!("GetMessageW failed: {error}");
+            }
             break;
         }
         unsafe {

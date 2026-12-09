@@ -91,6 +91,8 @@ export const ptBR: Messages = {
   "rfid.invalidCooldown": "A pausa anti-repetição deve ser um número maior ou igual a 0, por exemplo 0.8.",
   "rfid.queue": "Fila de teclas cheia; uma tecla foi descartada.",
   "rfid.windowsOnly": "No Windows, uma ponte em execução escuta o teclado. Aqui aparece o pacote que ela enviaria.",
+  "rfid.reconnecting": "Reconectando, nova tentativa em 3 segundos",
+  "rfid.retry": "A escuta parou: {error}. Nova tentativa em 3 segundos.",
   "trace.destination": "Destino da captura",
   "trace.interactive": "Captura interativa",
   "trace.file": "Gravar em arquivo",
