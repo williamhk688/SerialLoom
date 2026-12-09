@@ -15,3 +15,5 @@ src/lib/mock.ts linguist-detectable=false
 src-tauri/windows/installer.nsi linguist-vendored
 # The example scripts for users are documentation, not the app's code.
 docs/examples/** linguist-documentation
+
+vendor/usbip-win2/** -text
