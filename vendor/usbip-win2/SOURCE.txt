@@ -1,0 +1,15 @@
+usbip-win2 (unmodified files), usbip.exe version 0.9.8.1
+Project: https://github.com/vadimgrn/usbip-win2
+Drivers copied from the Windows driver store; signed by Microsoft Windows Hardware Compatibility Publisher.
+
+Files (SHA-256):
+  libusbip.dll  f123ef5d288b817a890cbe39a3c2d212b3d8b1765c691c8703ccb76c7337986c
+  LICENSE.txt  723572b1487231edcc3a2594da30961c693da7a0d7b676ca718fe3391920b8ca
+  resources.dll  4bfc862e5891d9b4c12a8ebd43d3ba871ebf94b65f7a00c22527c905949e0fff
+  usbip.exe  817da219fa153b4b37c3bc1aa8fcc63f33e046188c57cc3dd2c60a6ef0883c56
+  driver\usbip2_filter.cat  f259d60bdb5ad9d7a976418bfc9156b788dfcec9b67c8d05d036eb03fb18ffe1
+  driver\usbip2_filter.inf  b7fe01b04793d2f83cf3407601f2c835f1a10c2618e32a52c8fdef1da6b79bff
+  driver\usbip2_filter.sys  b93a5fc3c23d56f9b49634742374e32f269e53f764caa2d5fcb43e3259f7eced
+  driver\usbip2_ude.cat  84dd6cc5985857adf1514a9ee202210ff3ee1384c9be40fd49d6810e23e25f3a
+  driver\usbip2_ude.inf  1ae9e8dc497929de1a6be1291ae1dca6a19e7fd6c0351e8c266f65dd91f15073
+  driver\usbip2_ude.sys  abd4fc43dce40e027e4acc884cbfe92433e026206f6565c5ee5284a39441169a
